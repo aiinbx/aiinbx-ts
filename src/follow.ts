@@ -126,8 +126,8 @@ async function* messages(
  * Every item added to the list from `since` on — or, without it, from now —
  * each once, oldest first, until `signal` fires or the loop is left. A
  * connection the API ends is opened again at once where it left off; one
- * that fails for now (unreachable, quiet, 429, 5xx) is retried with a
- * growing wait; any other failure is thrown.
+ * that fails for now (unreachable, quiet, 5xx, a 429 with `Retry-After`) is
+ * retried with a growing wait; any other failure is thrown.
  */
 export async function* follow<T>(
   client: APIClient,
@@ -186,9 +186,11 @@ export async function* follow<T>(
     failures++
     // Spread out, so followers dropped together do not come back together.
     const backoff = Math.min(MAX_BACKOFF, 1_000 * 2 ** (failures - 1))
-    const delay =
-      (failure instanceof APIError ? retryAfter(failure.headers) : null) ??
+    // A Retry-After is the least to wait, never a reason to stop backing off.
+    const delay = Math.max(
+      (failure instanceof APIError ? retryAfter(failure.headers) : null) ?? 0,
       backoff * (0.5 + Math.random() * 0.5)
+    )
     options.onRetry?.(failure, delay)
     await sleep(delay, signal)
   }

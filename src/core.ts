@@ -1,7 +1,8 @@
 import type { Problem } from "./generated/types.js"
 
-const VERSION = "4.7.0"
-/// Worth another try when sending twice cannot act twice; a 429 always is.
+const VERSION = "4.8.0"
+/// Worth another try when sending twice cannot act twice; a 429 with
+/// `Retry-After` always is.
 const RETRYABLE_STATUS = new Set([408])
 /// Methods that act the same however often they are sent.
 const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "PUT", "DELETE", "OPTIONS"])
@@ -23,7 +24,8 @@ export type ProblemIssue = NonNullable<Problem["issues"]>[number]
 export interface BaseClientOptions {
   /**
    * An API key, or a function that provides a bearer token per request.
-   * Defaults to AI_INBX_API_KEY in Node.js and Bun environments.
+   * Defaults to AI_INBX_API_KEY in Node.js and Bun environments. A client
+   * without one makes only the calls that take none: `sandboxes.create`.
    */
   apiKey?: string | TokenProvider
   baseURL?: string
@@ -72,6 +74,11 @@ export interface APIRequest {
    * forward), sent as `Idempotency-Key`. It makes the request safe to retry.
    */
   idempotencyKey?: string
+  /**
+   * Sent without a credential, even by a client that has one: an operation
+   * that takes none (creating a sandbox).
+   */
+  anonymous?: boolean
   options?: RequestOptions
   responseType?: "json" | "arrayBuffer" | "text"
 }
@@ -157,11 +164,11 @@ export class APIConnectionError extends Error {
  * Whether a request that failed with `error` is worth sending again, as the
  * client's own retries judge one that cannot act twice — a `GET`, or a send,
  * reply or forward with an idempotency key, sent with the same key: a 408,
- * 429 or 5xx, or no answer at all.
+ * 5xx, a 429 with `Retry-After`, or no answer at all.
  */
 export function isRetryable(error: unknown): boolean {
   return error instanceof APIError
-    ? shouldRetry(error.status, true)
+    ? shouldRetry(error.status, error.headers, true)
     : error instanceof APIConnectionError
 }
 
@@ -233,7 +240,7 @@ export class PagePromise<T> extends APIPromise<Page<T>> {
  * public, for a call no resource method makes.
  */
 export class APIClient {
-  readonly #token: TokenProvider
+  readonly #token: TokenProvider | null
   /** Whether the token comes from a provider, which can renew it. */
   readonly #renews: boolean
   readonly #baseURL: string
@@ -248,12 +255,11 @@ export class APIClient {
     sharedHeaders: Record<string, string | undefined> = {}
   ) {
     const apiKey = options.apiKey ?? environmentApiKey()
-    if (!apiKey) {
-      throw new Error(
-        "apiKey is required; pass it explicitly or set AI_INBX_API_KEY"
-      )
-    }
-    this.#token = typeof apiKey === "function" ? apiKey : () => apiKey
+    this.#token = !apiKey
+      ? null
+      : typeof apiKey === "function"
+        ? apiKey
+        : () => apiKey
     this.#renews = typeof apiKey === "function"
     this.#baseURL = (
       options.baseURL ?? "https://api.aiinbx.com/api/v2"
@@ -294,7 +300,7 @@ export class APIClient {
    */
   async open(request: APIRequest): Promise<Response> {
     const url = buildURL(this.#baseURL, request.path, request.query)
-    let token = await this.#token()
+    let token = await this.#bearer()
     let renewed = false
     while (true) {
       const headers = new Headers(this.#defaultHeaders)
@@ -314,7 +320,7 @@ export class APIClient {
       }
       if (response.status === 401 && this.#renews && !renewed) {
         await response.body?.cancel()
-        token = await this.#token(token)
+        token = await this.#bearer(token)
         renewed = true
         continue
       }
@@ -331,14 +337,16 @@ export class APIClient {
 
   /**
    * One request through its retries. Only a request that cannot act twice is
-   * sent again — a 429 always, as the API refused it before acting. A 401 is
-   * sent once more with a renewed token, where a provider can renew it.
+   * sent again — a 429 with `Retry-After` always, as the API refused it before
+   * acting and says it clears soon; one without (a sandbox's emails for the
+   * day spent) does not clear by waiting. A 401 is sent once more with a
+   * renewed token, where a provider can renew it.
    */
   async #execute<T>(request: APIRequest): Promise<ResponseWithRequestID<T>> {
     const maxRetries = request.options?.maxRetries ?? this.#maxRetries
     const replayable = isReplayable(request)
     const url = buildURL(this.#baseURL, request.path, request.query)
-    let token = await this.#token()
+    let token = request.anonymous ? null : await this.#bearer()
     let renewed = false
     let attempt = 0
 
@@ -356,13 +364,16 @@ export class APIClient {
         continue
       }
       const { response, cleanup } = sent
-      if (response.status === 401 && this.#renews && !renewed) {
+      if (response.status === 401 && token && this.#renews && !renewed) {
         cleanup()
-        token = await this.#token(token)
+        token = await this.#bearer(token)
         renewed = true
         continue
       }
-      if (shouldRetry(response.status, replayable) && attempt < maxRetries) {
+      if (
+        shouldRetry(response.status, response.headers, replayable) &&
+        attempt < maxRetries
+      ) {
         cleanup()
         await sleep(retryDelay(response.headers, attempt))
         attempt += 1
@@ -388,10 +399,23 @@ export class APIClient {
     }
   }
 
+  /**
+   * The token a request carries, `rejected` the one the API refused. A
+   * client without a key fails here, on the first call that needs one.
+   */
+  async #bearer(rejected?: string): Promise<string> {
+    if (!this.#token) {
+      throw new Error(
+        "apiKey is required; pass it explicitly or set AI_INBX_API_KEY"
+      )
+    }
+    return this.#token(rejected)
+  }
+
   async #attempt(
     request: APIRequest,
     url: string,
-    token: string
+    token: string | null
   ): Promise<{ response: Response; cleanup: () => void }> {
     const timeout = request.options?.timeout ?? this.#timeout
     const timeoutController = new AbortController()
@@ -408,7 +432,8 @@ export class APIClient {
     )
     const headers = new Headers(this.#defaultHeaders)
     applyHeaders(headers, request.options?.headers)
-    headers.set("authorization", `Bearer ${token}`)
+    if (token) headers.set("authorization", `Bearer ${token}`)
+    else headers.delete("authorization")
     if (request.idempotencyKey) {
       headers.set("idempotency-key", request.idempotencyKey)
     }
@@ -547,24 +572,35 @@ function isReplayable(request: APIRequest): boolean {
   )
 }
 
-function shouldRetry(status: number, replayable: boolean): boolean {
-  return (
-    status === 429 ||
-    (replayable && (RETRYABLE_STATUS.has(status) || status >= 500))
-  )
+function shouldRetry(
+  status: number,
+  headers: Headers,
+  replayable: boolean
+): boolean {
+  // A 429 clears by waiting only when it says how long, and a wait longer
+  // than the client would sleep is the caller's to decide on.
+  if (status === 429) return (askedWait(headers) ?? Infinity) <= MAX_WAIT
+  return replayable && (RETRYABLE_STATUS.has(status) || status >= 500)
+}
+
+/** The longest the client sleeps before sending again. */
+const MAX_WAIT = 60_000
+
+/** The wait a response asks for in `Retry-After`, in ms. */
+function askedWait(headers: Headers | undefined): number | null {
+  const value = headers?.get("retry-after")
+  if (!value) return null
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1_000)
+  const date = Date.parse(value)
+  if (Number.isFinite(date)) return Math.max(0, date - Date.now())
+  return null
 }
 
 /** The wait a response asks for in `Retry-After`, in ms, up to a minute. */
 export function retryAfter(headers: Headers | undefined): number | null {
-  const value = headers?.get("retry-after")
-  if (!value) return null
-  const seconds = Number(value)
-  if (Number.isFinite(seconds))
-    return Math.max(0, Math.min(seconds * 1_000, 60_000))
-  const date = Date.parse(value)
-  if (Number.isFinite(date))
-    return Math.max(0, Math.min(date - Date.now(), 60_000))
-  return null
+  const wait = askedWait(headers)
+  return wait === null ? null : Math.min(wait, MAX_WAIT)
 }
 
 function retryDelay(headers: Headers | undefined, attempt: number): number {

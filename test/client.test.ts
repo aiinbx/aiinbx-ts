@@ -79,6 +79,28 @@ describe("client transport", () => {
     expect(authorization).toBe("Bearer environment_key")
   })
 
+  test("creates a sandbox without a key, and never sends one with it", async () => {
+    const previous = process.env.AI_INBX_API_KEY
+    delete process.env.AI_INBX_API_KEY
+    const sent: (string | null)[] = []
+    const fetch = (async (_url, init) => {
+      sent.push(new Headers(init?.headers).get("authorization"))
+      return json({ api_key: { key: "aibx_sandbox" } }, { status: 201 })
+    }) as typeof globalThis.fetch
+    try {
+      const anonymous = new AIInbx({ fetch })
+      const created = await anonymous.sandboxes.create({ name: "Yourapp" })
+      expect(created.api_key.key).toBe("aibx_sandbox")
+      await expect(anonymous.emails.list()).rejects.toThrow(
+        "apiKey is required"
+      )
+      await new AIInbx({ apiKey: "test_key", fetch }).sandboxes.create()
+    } finally {
+      if (previous !== undefined) process.env.AI_INBX_API_KEY = previous
+    }
+    expect(sent).toEqual([null, null])
+  })
+
   test("uses the v2 base URL, bearer auth, user agent, and idempotency key", async () => {
     let captured: { url: string; init: RequestInit } | undefined
     const client = new AIInbx({
@@ -298,18 +320,23 @@ describe("client transport", () => {
   }
 
   test("isRetryable says which failures the retries would have sent again", async () => {
-    const failure = (status: number) =>
+    const failure = (status: number, headers?: HeadersInit) =>
       new AIInbx({
         apiKey: "key",
         maxRetries: 0,
-        fetch: (async () => json({}, { status })) as typeof fetch,
+        fetch: (async () => json({}, { status, headers })) as typeof fetch,
       }).domains
         .retrieve("domain_1")
         .catch((cause) => cause)
-    for (const status of [408, 429, 500, 503]) {
+    for (const status of [408, 500, 503]) {
       expect(isRetryable(await failure(status))).toBe(true)
     }
-    for (const status of [400, 401, 404, 409, 422]) {
+    expect(isRetryable(await failure(429, { "retry-after": "1" }))).toBe(true)
+    // Longer than the client sleeps: the caller decides when to come back.
+    expect(isRetryable(await failure(429, { "retry-after": "3600" }))).toBe(
+      false
+    )
+    for (const status of [400, 401, 404, 409, 422, 429]) {
       expect(isRetryable(await failure(status))).toBe(false)
     }
     expect(isRetryable(new APIConnectionError("https://example.test", 0))).toBe(
@@ -343,6 +370,35 @@ describe("client transport", () => {
     expect(await attemptsFor(500)).toBe(1)
     expect(await attemptsFor(500, "once")).toBe(2)
     expect(await attemptsFor(429)).toBe(2)
+  })
+
+  test("never retries a 429 without Retry-After: waiting moments does not lift it", async () => {
+    let attempts = 0
+    const client = new AIInbx({
+      apiKey: "key",
+      fetch: (async () => {
+        attempts += 1
+        return json(
+          { code: "sandbox_limit_reached", detail: "Spent for today" },
+          { status: 429 }
+        )
+      }) as typeof fetch,
+    })
+    const error = await client.emails
+      .send(
+        {
+          from: "a@example.com",
+          to: "b@example.com",
+          subject: "Hi",
+          text: "Hello",
+        },
+        { idempotencyKey: "once" }
+      )
+      .catch((cause) => cause)
+    expect(error).toBeInstanceOf(RateLimitError)
+    expect(error.code).toBe("sandbox_limit_reached")
+    expect(isRetryable(error)).toBe(false)
+    expect(attempts).toBe(1)
   })
 
   test("takes an idempotency key only where the API honours one", async () => {

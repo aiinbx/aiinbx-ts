@@ -30,6 +30,36 @@ const email = await aiinbx.emails.send(
 
 The default base URL is `https://api.aiinbx.com/api/v2`. Override it with `baseURL` for local development.
 
+## Start in a sandbox
+
+A sandbox is a workspace that runs the whole API and delivers nothing: sends are reported delivered without leaving AI Inbx, and nothing is billed. Creating one takes no API key; a client without one makes only this call.
+
+```ts
+import AIInbx from "aiinbx"
+
+const sandbox = await new AIInbx().sandboxes.create({ name: "Yourapp" })
+const aiinbx = new AIInbx({ apiKey: sandbox.api_key.key }) // returned only once
+
+// The provided domain is null when it could not be made at once; it is made
+// shortly after, and then listed with `provided: true`.
+const domain =
+  sandbox.domain ??
+  (await aiinbx.domains.list().all()).find((domain) => domain.provided)
+if (!domain) throw new Error("The provided domain is not made yet")
+
+await aiinbx.emails.send({
+  from: `hello@${domain.name}`,
+  to: "reply@simulator.aiinbx.com", // answers, so the reply arrives as email.received
+  subject: "Hello",
+  text: "Sent from a sandbox.",
+})
+
+// A link for the person who will own the workspace; nothing is mailed.
+const { url } = await aiinbx.claimLinks.create()
+```
+
+`sandboxEmails.receive` writes an email into the sandbox as if it came from outside. Until a person claims the workspace, its keys can do everything but invite people and go live. At the claim they become the claimer's keys and keep doing everything they did, with an owner's rights. Once the owner has chosen a plan, `workspaces.goLive()` with one of those keys makes the workspace live, as does **Go live** in the console.
+
 ## React Email
 
 Pass a React Email component with the `react` property:
@@ -61,7 +91,7 @@ const aiinbx = new AIInbx({
 })
 ```
 
-A 429 is retried always, and network errors, HTTP 408 and 5xx when a retry cannot act twice — a `GET`, `PUT` or `DELETE`, or a send, reply or forward with an `idempotencyKey` — with bounded exponential backoff, honoring `Retry-After`. A 409 or other 4xx is never retried. `apiKey` also takes a function that returns a bearer token per request (an OAuth access token); after a 401 it is asked again with the refused token and the request is sent once more. Per-request `timeout`, `maxRetries`, `signal`, and `headers` options override client defaults; `emails.send`, `threads.reply` and `threads.forward` also take `idempotencyKey`.
+A 429 with a `Retry-After` of a minute or less is retried always, and network errors, HTTP 408 and 5xx when a retry cannot act twice — a `GET`, `PUT` or `DELETE`, or a send, reply or forward with an `idempotencyKey` — with bounded exponential backoff, honoring `Retry-After`. A 409 or other 4xx is never retried. `apiKey` also takes a function that returns a bearer token per request (an OAuth access token); after a 401 it is asked again with the refused token and the request is sent once more. Per-request `timeout`, `maxRetries`, `signal`, and `headers` options override client defaults; `emails.send`, `threads.reply` and `threads.forward` also take `idempotencyKey`.
 
 ## Resources
 

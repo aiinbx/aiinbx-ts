@@ -13,19 +13,23 @@ import type {
   ApiKey,
   ApiKeyCreated,
   AssignAddressRequest,
+  ClaimLink,
   ConnectMailboxRequest,
   ConnectMailboxResponse,
   CreateApiKeyRequest,
   CreateDomainRequest,
   CreateInvitationRequest,
   CreateOAuthAppRequest,
+  CreateSandboxRequest,
   CreateSpaceRequest,
+  CreateWorkspaceRequest,
   DnsDiagnosticsResponse,
   Domain,
   Email,
   ForwardThreadRequest,
   FullEmail,
   FullThread,
+  GoLiveRequest,
   IdListResponse,
   Invitation,
   InvitationList,
@@ -59,9 +63,12 @@ import type {
   RetrieveThreadQuery,
   RetryDeliveriesRequest,
   RotateWebhookSecretRequest,
+  SandboxCreated,
   SendDraftRequest,
   SendEmailRequest,
   SendEmailResponse,
+  SimulateInboundEmailRequest,
+  SimulateReplyRequest,
   Space,
   Suppression,
   SuppressionBatch,
@@ -293,7 +300,8 @@ export class ApiKeys extends Resource {
    * secret exactly once, in the `key` field. Store it before the response is
    * discarded — it cannot be recovered. Choose the narrowest scope the caller
    * needs: `read`, `sending`, or `full`. The key reaches the whole workspace,
-   * spaces included. Admin only.
+   * spaces included, and acts with the rights of whoever the caller acts for.
+   * Admin only.
    */
   create(
     body: CreateApiKeyRequest,
@@ -332,9 +340,10 @@ export class GeneratedEmails extends Resource {
    * suppression list are dropped and reported in `suppressed`; a pacing rule
    * that holds the message is reported in `pacing`. Pass `Idempotency-Key` so
    * a retry after a timeout replays the original send instead of sending
-   * twice. A workspace with no plan fails with 402 `plan_required`, and one
-   * that has used its plan's emails for the month with 402
-   * `allowance_reached`.
+   * twice. A live workspace with no plan fails with 402 `plan_required`, and
+   * one that has used its plan's emails for the month with 402
+   * `allowance_reached`; a sandbox needs no plan, and counts the send as one
+   * of its emails for the day, past them 429 `sandbox_limit_reached`.
    */
   send(
     body: SendEmailRequest,
@@ -413,8 +422,8 @@ export class GeneratedEmails extends Resource {
    * Send a draft. Sends a draft: at the `scheduled_at` given, else at the
    * draft's own while it is still ahead, else now. From here it is a
    * `scheduled` email — counted against the plan, and composed again when it
-   * goes. Anything but a draft returns 409 `not_draft`; a workspace out of
-   * emails returns 402.
+   * goes. Anything but a draft returns 409 `not_draft`; a live workspace out
+   * of emails returns 402.
    */
   sendDraft(
     emailId: string,
@@ -491,8 +500,10 @@ export class GeneratedThreads extends Resource {
    * set `reply_all` or the individual fields to override what is inferred.
    * Suppression and pacing behave exactly as on a send; an `Idempotency-Key`
    * is bound to the request, so a retry replays the reply even after the
-   * thread has moved on. So does the plan: 402 `plan_required` without one,
-   * 402 `allowance_reached` once its emails are used up.
+   * thread has moved on. So does the plan: in a live workspace 402
+   * `plan_required` without one, 402 `allowance_reached` once its emails are
+   * used up; a sandbox needs none, and counts each as one of its emails for
+   * the day, past them 429 `sandbox_limit_reached`.
    */
   reply(
     threadId: string,
@@ -519,8 +530,10 @@ export class GeneratedThreads extends Resource {
    * linked back through `forward_of`, so a later reply on the original still
    * goes to its participants and replies to the forward land on the forward.
    * Suppression, pacing, scheduling, and idempotency behave exactly as on a
-   * send. So does the plan: 402 `plan_required` without one, 402
-   * `allowance_reached` once its emails are used up.
+   * send. So does the plan: in a live workspace 402 `plan_required` without
+   * one, 402 `allowance_reached` once its emails are used up; a sandbox needs
+   * none, and counts each as one of its emails for the day, past them 429
+   * `sandbox_limit_reached`.
    */
   forward(
     threadId: string,
@@ -558,8 +571,11 @@ export class Domains extends Resource {
   /**
    * Create a domain. Registers a sending domain and returns the DNS records to
    * publish: SPF, DKIM, DMARC, a return path, and an MX record for receiving.
-   * `region` selects the regional mail infrastructure for this domain; it can
-   * be changed with `PATCH /domains/{domain_id}` until the domain is verified.
+   * In a sandbox the domain is verified at once and its records are published
+   * only at go live: one published now sends real mail for the domain to a
+   * sandbox, which takes no mail from outside. `region` selects the regional
+   * mail infrastructure for this domain; it can be changed with `PATCH
+   * /domains/{domain_id}` until the domain is verified.
    *
    * A wildcard — `*.acme.dev` — is verified once and covers every subdomain:
    * the MX record goes at `*.acme.dev`, the rest at `acme.dev`, and the apex
@@ -585,8 +601,9 @@ export class Domains extends Resource {
    *
    * A domain of its own counts against the plan's custom domains — a subdomain
    * under a wildcard and the provided domain do not. With none left the
-   * request fails with 402 `allowance_reached`, and a workspace with no plan
-   * with 402 `plan_required`.
+   * request fails with 402 `allowance_reached`, and a live workspace with no
+   * plan with 402 `plan_required`; a sandbox holds at most 10 custom domains
+   * and 100 subdomains, past them 403 `sandbox_unavailable`.
    *
    * `track_opens` and `track_clicks` set the domain's `tracking`; what they
    * leave out starts as the workspace's tracking defaults in the console say —
@@ -654,15 +671,16 @@ export class Domains extends Resource {
 
   /**
    * Verify domain DNS records now. Checks the domain's DNS records against
-   * live DNS now. `verified_at` stays null until the sending identity’s DKIM
-   * verification succeeds; inbound MX, SPF, and DMARC readiness are separate.
-   * DNS propagation usually takes minutes and occasionally hours, so poll at a
-   * sane interval or subscribe to the `domain.verified` webhook instead.
-   * Domains are also rechecked in the background: a verified domain whose DKIM
-   * record stops resolving gets `dkim_missing_since`, keeps sending, and
-   * `domain.at_risk` is sent; `domain.restored` follows if the record is back,
-   * and has held for an hour, by `stops_sending_at`, otherwise it loses
-   * `verified_at` and `domain.lost` is sent.
+   * live DNS now; in a sandbox, where domains need no records until go live,
+   * it reads no DNS. `verified_at` stays null until the sending identity’s
+   * DKIM verification succeeds; inbound MX, SPF, and DMARC readiness are
+   * separate. DNS propagation usually takes minutes and occasionally hours, so
+   * poll at a sane interval or subscribe to the `domain.verified` webhook
+   * instead. Domains are also rechecked in the background: a verified domain
+   * whose DKIM record stops resolving gets `dkim_missing_since`, keeps
+   * sending, and `domain.at_risk` is sent; `domain.restored` follows if the
+   * record is back, and has held for an hour, by `stops_sending_at`, otherwise
+   * it loses `verified_at` and `domain.lost` is sent.
    */
   verify(domainId: string, options?: RequestOptions): APIPromise<Domain> {
     return this.client.request({
@@ -990,7 +1008,9 @@ export class WebhookEndpoints extends Resource {
    * not have to match the real shape for that event type. A test event is
    * about no message, so on a `full` endpoint the `data.email` of an
    * `email.received` or `email.sent` test is the `email` you put in `payload`,
-   * or null.
+   * or a sample email; `"email": null` tests an endpoint without one. In a
+   * sandbox each test counts as one of its emails for the day, and past them
+   * the request fails with 429 `sandbox_limit_reached`.
    */
   test(
     endpointId: string,
@@ -1204,9 +1224,11 @@ export class PacingRules extends Resource {
    * `space_id` makes the rule read one space's mail alone; workspace rules
    * apply to every space and stack on top. An enabled rule counts against the
    * plan's active custom pacing rules: with none left the request fails with
-   * 402 `allowance_reached`, and a workspace with no plan with 402
-   * `plan_required`. A rule created with `enabled` false takes nothing until
-   * it is switched on.
+   * 402 `allowance_reached`, and a live workspace with no plan with 402
+   * `plan_required`; a sandbox holds at most 10 custom rules, past them 403
+   * `sandbox_unavailable`. A rule created with `enabled` false takes nothing
+   * from a live plan until it is switched on; a sandbox counts every custom
+   * rule against its 10, on or off.
    */
   create(
     body: PacingRuleRequest,
@@ -1362,6 +1384,30 @@ export class Workspaces extends Resource {
   }
 
   /**
+   * Create a workspace. Creates a workspace for the person the request acts
+   * for, who owns it, and returns an API key for it with `full` scope; the
+   * secret is in `api_key.key` exactly once. Like every new workspace it
+   * starts as a sandbox, with its provided domain, `<slug>.aiinbx.app`, and
+   * goes live when its owner chooses a plan and presses Go live. A token keeps
+   * working in it at once: the workspace joins what its connection was
+   * granted. An API key acts for the person who created it; a key of a sandbox
+   * nobody has claimed acts for nobody and fails with 403 `forbidden` (`POST
+   * /sandboxes` creates one without an account). A person owns at most 20
+   * sandboxes; past them the request fails with 403 `sandbox_unavailable`.
+   */
+  create(
+    body: CreateWorkspaceRequest,
+    options?: RequestOptions
+  ): APIPromise<SandboxCreated> {
+    return this.client.request({
+      method: "POST",
+      path: "/workspaces",
+      body,
+      options,
+    })
+  }
+
+  /**
    * Retrieve the workspace. Returns the workspace the request acts in: its
    * name, its slug, the tracking defaults a domain added from now on starts
    * with, and whether mail outside spaces threads across addresses.
@@ -1386,6 +1432,37 @@ export class Workspaces extends Resource {
     return this.client.request({
       method: "PATCH",
       path: "/workspace",
+      body,
+      options,
+    })
+  }
+
+  /**
+   * Go live. Makes a sandbox a live workspace: from then on its mail is
+   * delivered and received for real and billed to its plan. Everything the
+   * sandbox produced is removed first: emails, threads, attachments, events
+   * and webhook deliveries, suppressions, pacing counters, and every space
+   * with everything in it. With `keep`, the default, API keys, webhook
+   * endpoints, domains, pacing rules and settings stay; kept domains go back
+   * to pending and verify through their DNS records like any domain added to a
+   * live workspace. The workspace needs a plan, a free one included; without
+   * one the request fails with 402 `plan_required`. A sandbox nobody has
+   * claimed fails with 403 `forbidden`: a person claims it first, through a
+   * claim link (`POST /claim-links`). It returns at once with `going_live`
+   * true, and the workspace stays a sandbox until the removal is done, usually
+   * within minutes. Meanwhile every API change fails with 409 `going_live`,
+   * and reads answer what the workspace keeps outside spaces, such as domains,
+   * API keys and webhook endpoints, while its mail and everything in its
+   * spaces are being removed. A workspace that is already live fails with 409
+   * `already_live`. Admin only.
+   */
+  goLive(
+    body: GoLiveRequest = {},
+    options?: RequestOptions
+  ): APIPromise<Workspace> {
+    return this.client.request({
+      method: "POST",
+      path: "/workspace/go-live",
       body,
       options,
     })
@@ -1483,6 +1560,132 @@ export class Invitations extends Resource {
     return this.client.request({
       method: "DELETE",
       path: `/invitations/${pathSegment(invitationId)}`,
+      options,
+    })
+  }
+}
+
+/**
+ * Workspaces that run the whole API with simulated mail: no mail is delivered,
+ * none arrives from outside, and nothing is billed. Webhooks still go out,
+ * marked `sandbox: true`. Every new workspace starts as one. An agent can
+ * create one without an account and hand it to a person to claim.
+ */
+export class Sandboxes extends Resource {
+  /**
+   * Create a sandbox. Creates a sandbox workspace with no account and no
+   * members, and returns an API key for it with `full` scope; the secret is in
+   * `api_key.key` exactly once. Needs no credential. The workspace comes with
+   * its provided domain, `<slug>.aiinbx.app`, and runs every operation of the
+   * API except those that need a person or a live workspace. Give it a `name`
+   * and the slug follows it; without one it is named for you. To hand it to a
+   * person, create a claim link (`POST /claim-links`). Nobody claims it and it
+   * is deleted 14 days after its last API call. Limited to 10 an hour per IP
+   * address, an IPv6 /64 counting as one address: more fail with 429
+   * `too_many_requests` and a `Retry-After` header. When the limit cannot be
+   * checked, the request fails with 503 `unavailable` and a `Retry-After`
+   * header.
+   */
+  create(
+    body: CreateSandboxRequest = {},
+    options?: RequestOptions
+  ): APIPromise<SandboxCreated> {
+    return this.client.request({
+      method: "POST",
+      path: "/sandboxes",
+      body,
+      anonymous: true,
+      options,
+    })
+  }
+}
+
+/** Links for a person to claim a workspace nobody is a member of yet. */
+export class ClaimLinks extends Resource {
+  /**
+   * Create a claim link. Creates a link for a person to claim a workspace
+   * nobody is a member of yet: one made with `POST /sandboxes`. Whoever opens
+   * it signs up or logs in and becomes its owner; the workspace stays a
+   * sandbox and its API keys keep working, as the owner's keys. The link works
+   * for 7 days and once, and a new one replaces the last. Nothing is mailed:
+   * pass the `url` on yourself. A workspace that has members fails with 409
+   * `already_claimed`.
+   */
+  create(options?: RequestOptions): APIPromise<ClaimLink> {
+    return this.client.request({
+      method: "POST",
+      path: "/claim-links",
+      options,
+    })
+  }
+}
+
+/**
+ * Mail a sandbox receives without anyone sending it: an email from outside, or
+ * a recipient's answer to one it sent.
+ */
+export class SandboxEmails extends Resource {
+  /**
+   * Simulate an inbound email. Writes an email into a sandbox as if it came
+   * from outside. It is composed into MIME and goes through everything mail
+   * from outside goes through: parsing, classification, threading, attachment
+   * preparation, extraction and the `email.received` webhook. `headers` and
+   * `verdicts` set what the sender's mail system and the receiving checks
+   * would, to try an automatic reply, a mailing list or spam. Every `to` has
+   * to be an address of the workspace, on one of its domains, or the request
+   * fails with 422 `recipient_unknown`. As with real mail, a copy is filed in
+   * each space its recipients are in; the response is the email filed for the
+   * first `to`. A bounce report is not filed as an email: it is handled as a
+   * real one is, and the request fails with 400 `invalid_request`; to try a
+   * bounce, send to `bounce@simulator.aiinbx.com`. Each copy filed counts as
+   * one of the sandbox's emails for the day, and past them the request fails
+   * with 429 `sandbox_limit_reached`. On a live workspace it fails with 403
+   * `sandbox_only`.
+   */
+  receive(
+    body: SimulateInboundEmailRequest,
+    options?: RequestOptions
+  ): APIPromise<Email> {
+    return this.client.request({
+      method: "POST",
+      path: "/sandbox/emails",
+      body,
+      options,
+    })
+  }
+
+  /**
+   * Simulate a reply. Answers an email the sandbox sent, as one of its
+   * recipients would: to its Reply-To, else its sender, with `Re:` before the
+   * subject, the email quoted below, and `In-Reply-To` and `References` naming
+   * it. It then arrives like any inbound email, in the email's thread when it
+   * lands in the same space; with `headers` such as `Auto-Submitted:
+   * auto-replied` it is an automatic reply. `from` defaults to the email's
+   * first `to`. An email that has not gone out fails with 409 `not_sent`, and
+   * one whose Reply-To names nobody of the workspace with 422
+   * `recipient_unknown`. Each copy filed counts as one of the sandbox's emails
+   * for the day, and past them the request fails with 429
+   * `sandbox_limit_reached`. On a live workspace it fails with 403
+   * `sandbox_only`. A send can also be answered on its own: in a sandbox, mail
+   * to `reply@simulator.aiinbx.com` is delivered and then answered, each copy
+   * of the answer one of the day's emails, mail to
+   * `bounce@simulator.aiinbx.com` bounces, and mail to
+   * `complaint@simulator.aiinbx.com` is delivered and then marked as spam.
+   * Mail to an address of the workspace is reported delivered and also arrives
+   * there as an inbound email, each copy filed one of the day's emails; once
+   * they are used up, the send is still reported delivered and no copy is
+   * filed. Every other address is reported delivered, and nothing leaves AI
+   * Inbx.
+   */
+  reply(
+    emailId: string,
+    body: SimulateReplyRequest = {},
+    options?: RequestOptions
+  ): APIPromise<Email> {
+    return this.client.request({
+      method: "POST",
+      path: `/sandbox/emails/${pathSegment(emailId)}/reply`,
+      body,
       options,
     })
   }

@@ -108,7 +108,7 @@ describe("follow", () => {
 
   test("waits out a 429 as long as it asks, and ends on a refusal waiting cannot fix", async () => {
     const limited = fakeApi([
-      () => Response.json({}, { status: 429, headers: { "retry-after": "0" } }),
+      () => Response.json({}, { status: 429, headers: { "retry-after": "1" } }),
       () => stream([["1:a", { id: "a" }]], true),
     ])
     const controller = new AbortController()
@@ -122,7 +122,8 @@ describe("follow", () => {
     )) {
       controller.abort()
     }
-    expect(retried).toEqual([0])
+    // Never sooner than it asks; the first backoff is at most a second too.
+    expect(retried).toEqual([1000])
 
     const refused = fakeApi([
       () => Response.json({ detail: "no" }, { status: 403 }),

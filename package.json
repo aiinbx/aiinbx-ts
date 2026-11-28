@@ -1,6 +1,6 @@
 {
   "name": "aiinbx",
-  "version": "4.7.0",
+  "version": "4.8.0",
   "description": "Official TypeScript SDK for the AI Inbx API",
   "homepage": "https://aiinbx.com",
   "type": "module",
@@ -15,12 +15,12 @@
     ".": {
       "aiinbx-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "default": "./dist/index.js"
     },
     "./webhooks": {
       "aiinbx-source": "./src/webhooks.ts",
       "types": "./dist/webhooks.d.ts",
-      "import": "./dist/webhooks.js"
+      "default": "./dist/webhooks.js"
     },
     "./package.json": "./package.json"
   },

@@ -18,6 +18,9 @@ import {
   Workspaces,
   Members,
   Invitations,
+  Sandboxes,
+  ClaimLinks,
+  SandboxEmails,
   Attachments,
 } from "../resources.js"
 
@@ -46,6 +49,9 @@ export class AIInbx extends APIClient {
   readonly workspaces: Workspaces
   readonly members: Members
   readonly invitations: Invitations
+  readonly sandboxes: Sandboxes
+  readonly claimLinks: ClaimLinks
+  readonly sandboxEmails: SandboxEmails
   readonly attachments: Attachments
 
   constructor(options: ClientOptions = {}) {
@@ -68,6 +74,9 @@ export class AIInbx extends APIClient {
     this.workspaces = new Workspaces(this)
     this.members = new Members(this)
     this.invitations = new Invitations(this)
+    this.sandboxes = new Sandboxes(this)
+    this.claimLinks = new ClaimLinks(this)
+    this.sandboxEmails = new SandboxEmails(this)
     this.attachments = new Attachments(this)
   }
 }

@@ -1550,6 +1550,17 @@ export interface UpdateWorkspaceRequest {
   thread_across_addresses?: boolean
 }
 
+export interface GoLiveRequest {
+  /**
+   * Keep what is set up: API keys, webhook endpoints, domains, pacing rules and
+   * settings. False empties the workspace: every API key is revoked, this one
+   * too, webhook endpoints, domains and rules are removed and settings go back
+   * to their defaults. The provided domain and its built-in rules stay either
+   * way.
+   */
+  keep?: boolean
+}
+
 export interface UpdateMemberRequest {
   role: MemberRole
 }
@@ -1558,6 +1569,126 @@ export interface CreateInvitationRequest {
   /** The address to invite. */
   email: string
   role?: MemberRole
+}
+
+export interface CreateWorkspaceRequest {
+  /** The workspace's name; its slug and provided domain follow it. */
+  name: string
+}
+
+export interface CreateSandboxRequest {
+  /**
+   * The workspace's name; its slug and provided domain follow it. Left out, a
+   * name is made up.
+   */
+  name?: string
+}
+
+export interface SimulateInboundEmailRequest {
+  /** Who writes, `dana@example.net` or `Dana <dana@example.net>`: anyone. */
+  from: Sender
+  /**
+   * Addresses of this workspace, each on one of its domains: one address or a
+   * list, at most 100.
+   */
+  to: string | string[]
+  /** Cc recipients: one address or a list, at most 100. */
+  cc?: string | string[]
+  /**
+   * Where replies go (Reply-To), when not to the sender: one address or a list,
+   * at most 100.
+   */
+  reply_to?: string | string[]
+  /** The subject line. */
+  subject?: string
+  /**
+   * The Message-ID the email answers, with or without angle brackets: one the
+   * workspace sent, to write a reply into its thread.
+   */
+  in_reply_to?: string
+  /**
+   * The Message-IDs of the conversation so far, oldest first. `in_reply_to` is
+   * added at the end when it is not already there.
+   */
+  references?: string[]
+  /**
+   * Files attached, at most 20 and 3 MB decoded in total: `filename`,
+   * `content_type` and `content` in base64, and a `cid` to make one an inline
+   * image.
+   */
+  attachments?: AttachmentInput[]
+  /** The plain-text body. */
+  text?: string
+  /** The HTML body. */
+  html?: string
+  /**
+   * Extra headers on the email, as the sender's mail system wrote them:
+   * `Auto-Submitted: auto-replied` or `X-Autoreply` for an automatic reply,
+   * `Precedence: bulk`, `List-Id` and `List-Unsubscribe` for a mailing list, or
+   * headers of your own. They are on the email's `headers`, and its category is
+   * read from them as from real mail's. `From`, `Sender`, `To`, `Cc`, `Bcc`,
+   * `Reply-To`, `Subject`, `Date`, `Message-ID`, `In-Reply-To`, `References`,
+   * `MIME-Version` and `Content-*` are written from the request and are refused.
+   */
+  headers?: Record<string, string>
+  /**
+   * What the receiving checks made of the email, as its `verdicts` reads them
+   * back: each `PASS` or `FAIL`, `PASS` when left out. `spf`, `dkim` and `dmarc`
+   * are recorded as given.
+   */
+  verdicts?: {
+    /**
+     * `FAIL` files the email as spam: it still arrives and fires `email.received`,
+     * with the category `spam`.
+     */
+    spam?: "PASS" | "FAIL"
+    spf?: "PASS" | "FAIL"
+    dkim?: "PASS" | "FAIL"
+    dmarc?: "PASS" | "FAIL"
+  }
+}
+
+export interface SimulateReplyRequest {
+  /**
+   * Who answers, `dana@example.net` or `Dana <dana@example.net>`. Defaults to
+   * the email's first `to`.
+   */
+  from?: Sender
+  /**
+   * Files attached, at most 20 and 3 MB decoded in total: `filename`,
+   * `content_type` and `content` in base64, and a `cid` to make one an inline
+   * image.
+   */
+  attachments?: AttachmentInput[]
+  /** The plain-text body. */
+  text?: string
+  /** The HTML body. */
+  html?: string
+  /**
+   * Extra headers on the email, as the sender's mail system wrote them:
+   * `Auto-Submitted: auto-replied` or `X-Autoreply` for an automatic reply,
+   * `Precedence: bulk`, `List-Id` and `List-Unsubscribe` for a mailing list, or
+   * headers of your own. They are on the email's `headers`, and its category is
+   * read from them as from real mail's. `From`, `Sender`, `To`, `Cc`, `Bcc`,
+   * `Reply-To`, `Subject`, `Date`, `Message-ID`, `In-Reply-To`, `References`,
+   * `MIME-Version` and `Content-*` are written from the request and are refused.
+   */
+  headers?: Record<string, string>
+  /**
+   * What the receiving checks made of the email, as its `verdicts` reads them
+   * back: each `PASS` or `FAIL`, `PASS` when left out. `spf`, `dkim` and `dmarc`
+   * are recorded as given.
+   */
+  verdicts?: {
+    /**
+     * `FAIL` files the email as spam: it still arrives and fires `email.received`,
+     * with the category `spam`.
+     */
+    spam?: "PASS" | "FAIL"
+    spf?: "PASS" | "FAIL"
+    dkim?: "PASS" | "FAIL"
+    dmarc?: "PASS" | "FAIL"
+  }
 }
 
 export interface Problem {
@@ -1647,6 +1778,11 @@ export interface Email {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: the email was simulated, and nothing was
+   * sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   direction: EmailDirection
   status: EmailStatus
   from: EmailAddress
@@ -1695,6 +1831,11 @@ export interface FullEmail {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: the email was simulated, and nothing was
+   * sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   direction: EmailDirection
   status: EmailStatus
   from: EmailAddress
@@ -1765,6 +1906,11 @@ export interface SendEmailResponse {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: the email was simulated, and nothing was
+   * sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   direction: EmailDirection
   status: EmailStatus
   from: EmailAddress
@@ -2073,6 +2219,11 @@ export interface WebhookEventEmailReceived {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: EmailReceivedEventData
 }
 
@@ -2087,6 +2238,11 @@ export interface WebhookEventEmailSent {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: EmailSentEventData
 }
 
@@ -2101,6 +2257,11 @@ export interface WebhookEventEmailDelivered {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: EmailDeliveredEventData
 }
 
@@ -2115,6 +2276,11 @@ export interface WebhookEventEmailBounced {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: EmailBouncedEventData
 }
 
@@ -2129,6 +2295,11 @@ export interface WebhookEventEmailComplained {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: EmailComplainedEventData
 }
 
@@ -2143,6 +2314,11 @@ export interface WebhookEventEmailFailed {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: EmailFailedEventData
 }
 
@@ -2157,6 +2333,11 @@ export interface WebhookEventEmailUnsubscribed {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: EmailUnsubscribedEventData
 }
 
@@ -2171,6 +2352,11 @@ export interface WebhookEventEmailOpened {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: EmailOpenedEventData
 }
 
@@ -2185,6 +2371,11 @@ export interface WebhookEventEmailClicked {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: EmailClickedEventData
 }
 
@@ -2199,6 +2390,11 @@ export interface WebhookEventThreadCreated {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: ThreadCreatedEventData
 }
 
@@ -2213,6 +2409,11 @@ export interface WebhookEventDomainVerified {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: DomainEventData
 }
 
@@ -2227,6 +2428,11 @@ export interface WebhookEventDomainAtRisk {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: DomainAtRiskEventData
 }
 
@@ -2241,6 +2447,11 @@ export interface WebhookEventDomainRestored {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: DomainEventData
 }
 
@@ -2255,6 +2466,11 @@ export interface WebhookEventDomainLost {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: DomainEventData
 }
 
@@ -2269,6 +2485,11 @@ export interface WebhookEventMailboxConnected {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: MailboxConnectedEventData
 }
 
@@ -2283,6 +2504,11 @@ export interface WebhookEventMailboxNeedsReauth {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: MailboxStateEventData
 }
 
@@ -2297,6 +2523,11 @@ export interface WebhookEventMailboxDisconnected {
    * resource of a workspace that has no spaces says.
    */
   space_id: string | null
+  /**
+   * Whether the workspace is a sandbox: what the event reports was simulated,
+   * and no mail was sent to or received from outside AI Inbx.
+   */
+  sandbox: boolean
   data: MailboxStateEventData
 }
 
@@ -2427,7 +2658,10 @@ export interface Workspace {
   /**
    * What the caller may do here: the role of the person a token acts for. Null
    * for an API key, which acts with its creator's current rights: admin-only
-   * operations answer 403 once the creator is no longer an admin or has left.
+   * operations answer 403 once the creator is no longer an admin or has left. In
+   * a workspace nobody is a member of yet, made with `POST /sandboxes`, a key
+   * acts as its admin; once a person claims it, its keys become that person's
+   * and act with their rights, an owner's from the claim on.
    */
   role: WorkspaceRole | null
   /** What a domain added from now on starts with. */
@@ -2441,6 +2675,17 @@ export interface Workspace {
    * write to the same contacts in the same conversations.
    */
   thread_across_addresses: boolean
+  /**
+   * Whether the workspace is a sandbox: the whole API, with no mail delivered,
+   * none arriving from outside and nothing billed. `POST /workspace/go-live`
+   * makes it live.
+   */
+  sandbox: boolean
+  /**
+   * Whether the workspace is going live right now. Until it is live it answers
+   * reads and refuses every change with 409 `going_live`.
+   */
+  going_live: boolean
   /**
    * The inboxes the caller is held to here, when it was connected as an inbox:
    * it reads their mail and sends as them, and nothing else. Null for a
@@ -2481,6 +2726,26 @@ export interface Invitation {
 
 export interface InvitationList {
   data: Invitation[]
+}
+
+/**
+ * A new sandbox workspace and its first API key. The full `api_key.key` is
+ * returned only once.
+ */
+export interface SandboxCreated {
+  workspace: Workspace
+  /**
+   * Its provided domain, `<slug>.aiinbx.app`. Null when it could not be made at
+   * once; it is made shortly after.
+   */
+  domain: Domain | null
+  api_key: ApiKeyCreated
+}
+
+export interface ClaimLink {
+  /** Where a person claims the workspace. Works once; hand it on as it is. */
+  url: string
+  expires_at: string
 }
 
 export interface ListSpacesQuery {
