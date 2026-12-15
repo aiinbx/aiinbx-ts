@@ -1269,7 +1269,21 @@ export interface UpdateDomainRequest {
 export interface ConnectMailboxRequest {
   /** `google` for Gmail, `microsoft` for Outlook. */
   provider: MailboxProvider
-  /** Your own OAuth app to connect through, so consent shows your product's name. */
+  /**
+   * Reconnect only this mailbox in the same space through its existing app.
+   * Sign-in with another account fails.
+   */
+  mailbox_id?: string
+  /**
+   * Exact provider scope names for this connection. Defaults to the app
+   * selection for new accounts. A connection can narrow Outlook Mail.ReadWrite
+   * to Mail.Read.
+   */
+  scopes?: string[]
+  /**
+   * Your own OAuth app to connect through. Defaults to the existing app when
+   * reconnecting by mailbox_id.
+   */
   app_id?: string
   /** Which space a created resource goes in. Omitted, the workspace itself. */
   space_id?: string
@@ -1307,6 +1321,12 @@ export interface CreateOAuthAppRequest {
   tenant?: string
   /** Google only: your Pub/Sub topic, which Gmail publishes mailbox changes to. */
   pubsub_topic?: string
+  /**
+   * Default and maximum permissions. Gmail supports gmail.readonly with optional
+   * gmail.send or gmail.compose. Outlook supports Mail.Read or Mail.ReadWrite
+   * with Mail.Send. Removing sending also blocks queued mail.
+   */
+  scopes?: string[]
   /** The accent colour of your connect page. */
   accent?: string
   /** A line under your product's name on the connect page. */
@@ -1336,6 +1356,12 @@ export interface UpdateOAuthAppRequest {
    * Null clears it.
    */
   pubsub_topic?: string | null
+  /**
+   * Default and maximum permissions. Gmail supports gmail.readonly with optional
+   * gmail.send or gmail.compose. Outlook supports Mail.Read or Mail.ReadWrite
+   * with Mail.Send. Removing sending also blocks queued mail.
+   */
+  scopes?: string[]
   /** The accent colour of your connect page. Null clears it. */
   accent?: string | null
   /** A line under your product's name on the connect page. Null clears it. */
@@ -2053,6 +2079,12 @@ export interface Mailbox {
     name: string | null
   }[]
   state: MailboxState
+  /** Permissions selected at connection time. */
+  requested_scopes: string[]
+  /** Scopes granted by the provider, using short provider scope names. */
+  granted_scopes: string[]
+  /** Whether the connected mailbox can send through AI Inbx. */
+  can_send: boolean
   state_reason: string | null
   region: MailRegion
   app_id: string | null
@@ -2085,6 +2117,8 @@ export interface OAuthApp {
   client_id: string
   tenant: string | null
   pubsub_topic: string | null
+  /** Scopes requested by default for this app. */
+  scopes: string[]
   accent: string | null
   tagline: string | null
   support_email: string | null
