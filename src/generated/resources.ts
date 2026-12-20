@@ -343,7 +343,10 @@ export class GeneratedEmails extends Resource {
    * twice. A live workspace with no plan fails with 402 `plan_required`, and
    * one that has used its plan's emails for the month with 402
    * `allowance_reached`; a sandbox needs no plan, and counts the send as one
-   * of its emails for the day, past them 429 `sandbox_limit_reached`.
+   * of its emails for the day, past them 429 `sandbox_limit_reached`. From a
+   * domain, a paused sender fails with 403 `sending_paused`, a new workspace
+   * past its recipients for the day with 429 `daily_limit_reached`, and mail
+   * that reads as phishing with 422 `content_refused`.
    */
   send(
     body: SendEmailRequest,
@@ -403,7 +406,10 @@ export class GeneratedEmails extends Resource {
    * `scheduled` one: its recipients, subject, bodies, attachments or send
    * time. Fields left out stay as they are. The email is composed again when
    * it goes, so what is sent is what it says by then. One that has begun
-   * sending, or was canceled or discarded, returns 409 `not_scheduled`.
+   * sending, or was canceled or discarded, returns 409 `not_scheduled`. From a
+   * domain, a paused sender fails with 403 `sending_paused`, a new workspace
+   * past its recipients for the day with 429 `daily_limit_reached`, and mail
+   * that reads as phishing with 422 `content_refused`.
    */
   update(
     emailId: string,
@@ -423,7 +429,10 @@ export class GeneratedEmails extends Resource {
    * draft's own while it is still ahead, else now. From here it is a
    * `scheduled` email — counted against the plan, and composed again when it
    * goes. Anything but a draft returns 409 `not_draft`; a live workspace out
-   * of emails returns 402.
+   * of emails returns 402. From a domain, a paused sender fails with 403
+   * `sending_paused`, a new workspace past its recipients for the day with 429
+   * `daily_limit_reached`, and mail that reads as phishing with 422
+   * `content_refused`.
    */
   sendDraft(
     emailId: string,
@@ -503,7 +512,10 @@ export class GeneratedThreads extends Resource {
    * thread has moved on. So does the plan: in a live workspace 402
    * `plan_required` without one, 402 `allowance_reached` once its emails are
    * used up; a sandbox needs none, and counts each as one of its emails for
-   * the day, past them 429 `sandbox_limit_reached`.
+   * the day, past them 429 `sandbox_limit_reached`. From a domain, a paused
+   * sender fails with 403 `sending_paused`, a new workspace past its
+   * recipients for the day with 429 `daily_limit_reached`, and mail that reads
+   * as phishing with 422 `content_refused`.
    */
   reply(
     threadId: string,
@@ -533,7 +545,10 @@ export class GeneratedThreads extends Resource {
    * send. So does the plan: in a live workspace 402 `plan_required` without
    * one, 402 `allowance_reached` once its emails are used up; a sandbox needs
    * none, and counts each as one of its emails for the day, past them 429
-   * `sandbox_limit_reached`.
+   * `sandbox_limit_reached`. From a domain, a paused sender fails with 403
+   * `sending_paused`, a new workspace past its recipients for the day with 429
+   * `daily_limit_reached`, and mail that reads as phishing with 422
+   * `content_refused`.
    */
   forward(
     threadId: string,

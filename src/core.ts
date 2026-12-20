@@ -1,6 +1,6 @@
 import type { Problem } from "./generated/types.js"
 
-const VERSION = "4.9.0"
+const VERSION = "4.9.1"
 /// Worth another try when sending twice cannot act twice; a 429 with
 /// `Retry-After` always is.
 const RETRYABLE_STATUS = new Set([408])
