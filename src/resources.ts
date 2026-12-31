@@ -43,6 +43,7 @@ export {
   SandboxEmails,
   Sandboxes,
   Spaces,
+  Support,
   Suppressions,
   WebhookEndpoints,
   Workspaces,

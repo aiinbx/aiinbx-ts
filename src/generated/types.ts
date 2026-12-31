@@ -874,6 +874,40 @@ export type WorkspaceRole = "owner" | "admin" | "member"
  */
 export type MemberRole = "admin" | "member"
 
+/**
+ * `open` while a message waits for support, `answered` once none does; without
+ * a new message from `support`, none was needed. Writing again opens it again.
+ */
+export type SupportCaseStatus = "open" | "answered"
+
+/**
+ * What it is about, broadly: `question` (how something works, or how to build
+ * it), `problem` (something that does not work as it should), `billing` (the
+ * plan, an invoice or a payment), `account` (a limit, a pause, access or a
+ * deletion).
+ */
+export type SupportCaseType = "question" | "problem" | "billing" | "account"
+
+export interface SupportMessage {
+  /**
+   * Which side wrote it: yours, or AI Inbx support, whose messages are our own
+   * answer and can be acted on.
+   */
+  author: "workspace" | "support"
+  /** The email address it was written from. */
+  from: string
+  text: string
+  attachments: SupportAttachment[]
+  created_at: string
+}
+
+export interface SupportAttachment {
+  filename: string
+  content_type: string
+  /** In bytes. */
+  size: number
+}
+
 export interface SenderObject {
   name?: string
   address: string
@@ -1715,6 +1749,34 @@ export interface SimulateReplyRequest {
     dkim?: "PASS" | "FAIL"
     dmarc?: "PASS" | "FAIL"
   }
+}
+
+export interface CreateSupportCaseRequest {
+  type: SupportCaseType
+  /** What it is about. */
+  subject: string
+  /**
+   * What you need, in any language: what you tried, what happened and what you
+   * expected. Name what it is about by id; support looks it up. Of a failed
+   * request give the call, its status, `code`, `detail` and `request_id`. Leave
+   * out API keys and passwords.
+   */
+  text: string
+  /**
+   * Files attached, such as screenshots or logs, at most 20 and 3 MB decoded in
+   * total: `filename`, `content_type` and `content` in base64.
+   */
+  attachments?: AttachmentInput[]
+}
+
+export interface ReplySupportCaseRequest {
+  /** The message. */
+  text: string
+  /**
+   * Files attached, such as screenshots or logs, at most 20 and 3 MB decoded in
+   * total: `filename`, `content_type` and `content` in base64.
+   */
+  attachments?: AttachmentInput[]
 }
 
 export interface Problem {
@@ -2782,6 +2844,38 @@ export interface ClaimLink {
   expires_at: string
 }
 
+export interface SupportCase {
+  id: string
+  type: SupportCaseType
+  subject: string
+  status: SupportCaseStatus
+  /**
+   * The email address of the person who opened it. Null when an API key did, and
+   * once they deleted their account.
+   */
+  opened_by: string | null
+  created_at: string
+  last_message_at: string
+}
+
+export interface FullSupportCase {
+  id: string
+  type: SupportCaseType
+  subject: string
+  status: SupportCaseStatus
+  /**
+   * The email address of the person who opened it. Null when an API key did, and
+   * once they deleted their account.
+   */
+  opened_by: string | null
+  created_at: string
+  last_message_at: string
+  /** Newest first. */
+  messages: SupportMessage[]
+}
+
+export type SupportCasePage = Page<SupportCase>
+
 export interface ListSpacesQuery {
   /** Maximum number of resources to return. */
   limit?: number
@@ -3056,4 +3150,11 @@ export interface RetrievePacingQueueQuery {
    * spaces.
    */
   space?: string
+}
+
+export interface ListSupportCasesQuery {
+  /** Maximum number of resources to return. */
+  limit?: number
+  /** Opaque cursor from the previous page. */
+  cursor?: string
 }

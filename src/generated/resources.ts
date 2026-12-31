@@ -22,12 +22,14 @@ import type {
   CreateOAuthAppRequest,
   CreateSandboxRequest,
   CreateSpaceRequest,
+  CreateSupportCaseRequest,
   CreateWorkspaceRequest,
   DnsDiagnosticsResponse,
   Domain,
   Email,
   ForwardThreadRequest,
   FullEmail,
+  FullSupportCase,
   FullThread,
   GoLiveRequest,
   IdListResponse,
@@ -42,6 +44,7 @@ import type {
   ListOAuthAppsQuery,
   ListPacingRulesQuery,
   ListSpacesQuery,
+  ListSupportCasesQuery,
   ListSuppressionsQuery,
   ListThreadsQuery,
   ListWebhookDeliveriesQuery,
@@ -57,6 +60,7 @@ import type {
   PacingRuleRequest,
   PacingSpread,
   PacingSpreadRequest,
+  ReplySupportCaseRequest,
   ReplyThreadRequest,
   RetrieveEmailQuery,
   RetrievePacingQueueQuery,
@@ -70,6 +74,7 @@ import type {
   SimulateInboundEmailRequest,
   SimulateReplyRequest,
   Space,
+  SupportCase,
   Suppression,
   SuppressionBatch,
   SuppressionDeleted,
@@ -1700,6 +1705,90 @@ export class SandboxEmails extends Resource {
     return this.client.request({
       method: "POST",
       path: `/sandbox/emails/${pathSegment(emailId)}/reply`,
+      body,
+      options,
+    })
+  }
+}
+
+/**
+ * Ask AI Inbx support for help and read its answers. For people and for the
+ * agents that work for them.
+ */
+export class Support extends Resource {
+  /**
+   * List support cases. Lists the workspace's support cases, newest first.
+   * Owners, admins and API keys see every case, members the ones they opened.
+   */
+  list(
+    query: ListSupportCasesQuery = {},
+    options?: RequestOptions
+  ): PagePromise<SupportCase> {
+    return this.client.paginate({
+      method: "GET",
+      path: "/support/cases",
+      query,
+      options,
+    })
+  }
+
+  /**
+   * Open a support case. Asks AI Inbx support for help, when the docs and the
+   * error do not settle it: something that does not work, a limit or a pause
+   * to lift, a question about the plan. Support can look into the workspace's
+   * setup, usage and events, so name what it is about by id. The case is
+   * `open` until the answer is there, usually within the hour and sometimes a
+   * day later, so go on with other work and retrieve the case then instead of
+   * polling. The answer is also emailed to the person signed in, or to the
+   * workspace's owners and admins when an API key asked, and replying to that
+   * email goes on with the case. One case per matter: write into an existing
+   * one with `POST /support/cases/{case_id}/reply`. A person can write at most
+   * 10 messages a day, and so can a workspace's API keys together; past them
+   * the request fails with 429 `support_limit_reached`.
+   */
+  create(
+    body: CreateSupportCaseRequest,
+    options?: RequestOptions
+  ): APIPromise<FullSupportCase> {
+    return this.client.request({
+      method: "POST",
+      path: "/support/cases",
+      body,
+      options,
+    })
+  }
+
+  /**
+   * Retrieve a support case. Returns one support case with everything written
+   * in it, by email too. `status` turns `answered` when nothing in it waits
+   * for support any more. Messages with `author: support` are AI Inbx's own
+   * answer, to go by like the docs.
+   */
+  retrieve(
+    caseId: string,
+    options?: RequestOptions
+  ): APIPromise<FullSupportCase> {
+    return this.client.request({
+      method: "GET",
+      path: `/support/cases/${pathSegment(caseId)}`,
+      options,
+    })
+  }
+
+  /**
+   * Reply in a support case. Writes another message into a support case,
+   * answered or not, and opens it again. The answer is emailed as on opening
+   * one, going by who wrote last. Counts toward the same 10 messages a day;
+   * past them the request fails with 429 `support_limit_reached`.
+   */
+  reply(
+    caseId: string,
+    body: ReplySupportCaseRequest,
+    options?: RequestOptions
+  ): APIPromise<FullSupportCase> {
+    return this.client.request({
+      method: "POST",
+      path: `/support/cases/${pathSegment(caseId)}/reply`,
       body,
       options,
     })
