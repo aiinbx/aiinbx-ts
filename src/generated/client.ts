@@ -22,6 +22,7 @@ import {
   ClaimLinks,
   SandboxEmails,
   Support,
+  Feedback,
   Attachments,
 } from "../resources.js"
 
@@ -54,6 +55,7 @@ export class AIInbx extends APIClient {
   readonly claimLinks: ClaimLinks
   readonly sandboxEmails: SandboxEmails
   readonly support: Support
+  readonly feedback: Feedback
   readonly attachments: Attachments
 
   constructor(options: ClientOptions = {}) {
@@ -80,6 +82,7 @@ export class AIInbx extends APIClient {
     this.claimLinks = new ClaimLinks(this)
     this.sandboxEmails = new SandboxEmails(this)
     this.support = new Support(this)
+    this.feedback = new Feedback(this)
     this.attachments = new Attachments(this)
   }
 }

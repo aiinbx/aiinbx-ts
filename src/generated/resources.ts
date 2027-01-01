@@ -27,6 +27,7 @@ import type {
   DnsDiagnosticsResponse,
   Domain,
   Email,
+  FeedbackReceipt,
   ForwardThreadRequest,
   FullEmail,
   FullSupportCase,
@@ -71,6 +72,7 @@ import type {
   SendDraftRequest,
   SendEmailRequest,
   SendEmailResponse,
+  SendFeedbackRequest,
   SimulateInboundEmailRequest,
   SimulateReplyRequest,
   Space,
@@ -1789,6 +1791,34 @@ export class Support extends Resource {
     return this.client.request({
       method: "POST",
       path: `/support/cases/${pathSegment(caseId)}/reply`,
+      body,
+      options,
+    })
+  }
+}
+
+/**
+ * Tell the AI Inbx team what got in the way of building on it. Mostly for
+ * agents, which find the rough edges first.
+ */
+export class Feedback extends Resource {
+  /**
+   * Send feedback. Tells the AI Inbx team what got in your way — a wrong or
+   * confusing error, unclear docs, a missing feature, a workaround you needed
+   * — once the person you work for has agreed to send it; it is optional, and
+   * nobody answers it. For an answer, open a support case (`POST
+   * /support/cases`). One report per matter. It takes a key of any scope. A
+   * report is kept for 12 months, even when its workspace is deleted before. A
+   * workspace can send 20 a day; past them the request fails with 429
+   * `feedback_limit_reached`.
+   */
+  send(
+    body: SendFeedbackRequest,
+    options?: RequestOptions
+  ): APIPromise<FeedbackReceipt> {
+    return this.client.request({
+      method: "POST",
+      path: "/feedback",
       body,
       options,
     })

@@ -908,6 +908,21 @@ export interface SupportAttachment {
   size: number
 }
 
+/**
+ * What kind of thing it was: `broken` (it fails, or does something other than
+ * documented), `confusing` (an error, a name or a docs page that misled),
+ * `missing` (something the work needed and there is no way to do), `other`
+ * (anything else, praise included).
+ */
+export type FeedbackType = "broken" | "confusing" | "missing" | "other"
+
+/**
+ * What it did to your work: `blocked` (the work could not be finished),
+ * `worked_around` (it was finished another way), `minor` (it only took
+ * longer).
+ */
+export type FeedbackImpact = "blocked" | "worked_around" | "minor"
+
 export interface SenderObject {
   name?: string
   address: string
@@ -1777,6 +1792,18 @@ export interface ReplySupportCaseRequest {
    * total: `filename`, `content_type` and `content` in base64.
    */
   attachments?: AttachmentInput[]
+}
+
+export interface SendFeedbackRequest {
+  type: FeedbackType
+  impact?: FeedbackImpact
+  /**
+   * What you were trying to do, what happened and what you expected, in any
+   * language. Name the operation, command or docs page, and of a failed request
+   * its `code` and `request_id`. Leave out API keys, personal data and what
+   * emails say.
+   */
+  text: string
 }
 
 export interface Problem {
@@ -2875,6 +2902,11 @@ export interface FullSupportCase {
 }
 
 export type SupportCasePage = Page<SupportCase>
+
+export interface FeedbackReceipt {
+  id: string
+  created_at: string
+}
 
 export interface ListSpacesQuery {
   /** Maximum number of resources to return. */

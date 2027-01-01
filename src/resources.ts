@@ -34,6 +34,7 @@ export {
   Attachments,
   ClaimLinks,
   Domains,
+  Feedback,
   Invitations,
   Mailboxes,
   Members,
